@@ -1,0 +1,14 @@
+[package]
+name = "wedmpcb"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "wedmpcb"
+path = "src/main.rs"
+
+[dependencies]
+kicad = { path = "../../crates/kicad" }
+praca = { path = "../../crates/praca" }
+okno = { path = "../../crates/okno" }
+serde_json = { workspace = true }

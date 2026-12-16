@@ -1,0 +1,12 @@
+[package]
+name = "okno"
+version = "0.1.0"
+edition = "2021"
+description = "Okno WEDMPCB: widok 3D plytki (egui + OpenGL)"
+
+[dependencies]
+kicad = { path = "../kicad" }
+praca = { path = "../praca" }
+serde_json = { workspace = true }
+eframe = { version = "0.29.1", default-features = false, features = ["glow", "x11", "default_fonts"] }
+image = { version = "0.25", default-features = false, features = ["png"] }

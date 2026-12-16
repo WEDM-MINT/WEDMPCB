@@ -1,0 +1,2 @@
+# 3Dconnexion SpaceMouse: dostep do urzadzenia dla zalogowanego uzytkownika
+KERNEL=="hidraw*", ATTRS{idVendor}=="256f", MODE="0660", TAG+="uaccess"

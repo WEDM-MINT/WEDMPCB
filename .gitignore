@@ -1,0 +1,7 @@
+target/
+wydania/
+# pliki robocze programu obok plytek (historia, notatki, modele)
+.wedmpcb/
+*.kicad_pcb.lck
+~*.lck
+*.kicad_prl

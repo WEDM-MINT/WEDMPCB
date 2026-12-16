@@ -1,0 +1,8 @@
+[package]
+name = "kicad"
+version = "0.1.0"
+edition = "2021"
+description = "Plik plytki KiCad: bezstratny odczyt, zmiany w tekscie, polaczenia"
+
+[dependencies]
+roxmltree = "0.21"

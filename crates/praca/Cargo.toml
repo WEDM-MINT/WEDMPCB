@@ -1,0 +1,10 @@
+[package]
+name = "praca"
+version = "0.1.0"
+edition = "2021"
+description = "Pliki wokol plytki (historia, notatki, widok), KiCad bez okna, agent - wspolne dla okna i MCP"
+
+[dependencies]
+kicad = { path = "../kicad" }
+serde = { workspace = true }
+serde_json = { workspace = true }
