@@ -59,11 +59,7 @@ impl App {
     }
 
     fn wybierz_plik(&mut self) {
-        let o = std::process::Command::new("zenity").args(["--file-selection", "--title=Płytka KiCad", "--file-filter=Płytka KiCad | *.kicad_pcb"]).output();
-        if let Ok(o) = o {
-            let t = String::from_utf8_lossy(&o.stdout).trim().to_string();
-            if !t.is_empty() { self.otworz(PathBuf::from(t)); }
-        }
+        if let Some(p) = praca::system::wybierz_plytke() { self.otworz(p); }
     }
 
     fn uruchom_drc(&mut self) {

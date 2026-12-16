@@ -1872,6 +1872,7 @@ dependencies = [
  "kicad",
  "serde",
  "serde_json",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -2731,7 +2732,7 @@ dependencies = [
 
 [[package]]
 name = "wedmpcb"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "kicad",
  "okno",

@@ -67,7 +67,14 @@ fn nastepny_numer(w: &[PathBuf]) -> u32 { w.last().and_then(|p| p.file_stem()?.t
 fn podmien_plik(plytka: &Path, tekst: &str) -> Result<(), String> {
     let tmp = plytka.with_extension("kicad_pcb.zapis");
     std::fs::write(&tmp, tekst).map_err(|e| format!("zapis: {e}"))?;
-    std::fs::rename(&tmp, plytka).map_err(|e| format!("zapis: {e}"))
+    // (#73) Windows: antywirus albo KiCad potrafi na chwile trzymac plik - kilka prob zamiast bledu od razu
+    let mut proba = 0;
+    loop {
+        match std::fs::rename(&tmp, plytka) {
+            Err(_) if cfg!(windows) && proba < 10 => { proba += 1; std::thread::sleep(std::time::Duration::from_millis(50)); }
+            w => return w.map_err(|e| format!("zapis: {e}")),
+        }
+    }
 }
 
 /// Zapis bez blokady (wolajacy ja trzyma). `nowa_zmiana`: zwykla zmiana kasuje mozliwosc ponowienia (#54),
@@ -211,17 +218,17 @@ impl Drop for ZnacznikOkna {
 }
 pub fn okno_otwarte(plytka: &Path) -> bool {
     std::fs::read_to_string(folder(plytka).join("okno.pid")).ok().and_then(|s| s.trim().parse::<u32>().ok())
-        .map(|pid| Path::new(&format!("/proc/{pid}")).exists()).unwrap_or(false)
+        .map(crate::system::proces_dziala).unwrap_or(false)
 }
 
 /// Ostatnio otwierane plytki (do ekranu startowego).
 fn plik_ostatnich() -> PathBuf {
-    let d = PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(".config/wedmpcb");
+    let d = crate::system::ustawienia();
     let _ = std::fs::create_dir_all(&d);
     d.join("ostatnie.txt")
 }
 pub fn zapamietaj(plytka: &Path) {
-    let p = plytka.canonicalize().unwrap_or(plytka.to_path_buf());
+    let p = crate::system::pelna(plytka);
     let mut l: Vec<String> = ostatnie().into_iter().map(|x| x.to_string_lossy().to_string()).filter(|x| Path::new(x) != p).collect();
     l.insert(0, p.to_string_lossy().to_string());
     l.truncate(15);

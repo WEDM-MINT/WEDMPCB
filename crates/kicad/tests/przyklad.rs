@@ -70,3 +70,21 @@ fn wypelnienia_maja_strefe_masy() {
     let b = edycja::bloki_wypelnien(&tekst()).unwrap();
     assert!(b.iter().any(|(_, x)| !x.is_empty()));
 }
+
+#[test]
+fn plik_z_windowsa_zmienia_sie_tak_samo() {
+    let t = tekst().replace("\r\n", "\n");
+    let w = t.replace('\n', "\r\n");
+    let uuid = plytka(&t).sciezki[0].uuid.clone();
+    // przesuniecie i usuniecie daja dokladnie ten sam plik, tylko z koncami linii Windowsa
+    let z = [przesun("C4", Some(30.0), Some(20.0), Some(true)), Zmiana::Usun { uuid }];
+    assert_eq!(zastosuj(&w, &z).unwrap(), zastosuj(&t, &z).unwrap().replace('\n', "\r\n"));
+}
+
+#[test]
+fn nowe_sciezki_maja_rozne_uuid() {
+    let mut v: Vec<String> = (0..2000).map(|_| edycja::nowy_uuid()).collect();
+    v.sort();
+    v.dedup();
+    assert_eq!(v.len(), 2000);
+}

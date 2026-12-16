@@ -1,6 +1,8 @@
 //! WEDMPCB - rozmieszczanie czesci i sciezek na plytce PCB w pliku KiCad, widok 3D, praca z agentem AI.
 //! Polecenia: `wedmpcb [plik]` (okno), `wedmpcb okno plik [--zrzut P --ukryte --widok K --zaznacz REF --notatka N --bez-modeli]`,
 //! `wedmpcb mcp [plik]` (serwer dla agenta), `wedmpcb zadanie plik` (pakiet startowy agenta z okna), `wedmpcb stan plik`.
+// (#73) Windows: program okienkowy, bez czarnego okna konsoli obok
+#![cfg_attr(windows, windows_subsystem = "windows")]
 mod mcp;
 mod mcp_trasa;
 mod opis;
@@ -35,6 +37,7 @@ fn main() {
         Some("mcp") => mcp::uruchom(a.get(1).map(PathBuf::from)),
         Some("zadanie") => zadanie(&a[1..]),
         Some("stan") => {
+            praca::system::podlacz_konsole();
             let p = PathBuf::from(a.get(1).cloned().unwrap_or_default());
             match std::fs::read_to_string(&p).map_err(|e| e.to_string()).and_then(|t| kicad::Plytka::z_tekstu(&t)) {
                 Ok(pl) => { print!("{}", opis::stan(&p, &pl)); print!("{}", opis::polaczenia(&pl, a.get(2).map(|s| s.as_str()))); }
@@ -53,7 +56,11 @@ fn main() {
                 notatka: opcja(reszta, "--notatka").and_then(|s| s.parse().ok()),
                 bez_modeli: reszta.iter().any(|x| x == "--bez-modeli"),
             };
-            if let Err(e) = okno::uruchom(plik, opcje) { eprintln!("{e}"); std::process::exit(1); }
+            let ukryte = opcje.ukryte;
+            if let Err(e) = okno::uruchom(plik, opcje) {
+                if ukryte { eprintln!("{e}") } else { praca::system::pokaz_blad(&e) }
+                std::process::exit(1);
+            }
         }
     }
 }

@@ -47,6 +47,16 @@ pub fn bloki_wypelnien(tekst: &str) -> Result<Vec<(String, Vec<String>)>, String
 ///
 /// Stosuje zmiany po kolei; zwraca nowy tekst (sprawdzony: da sie go odczytac jako plytke).
 pub fn zastosuj(tekst: &str, zmiany: &[Zmiana]) -> Result<String, String> {
+    // (#73) KiCad w Windowsie konczy linie znakami CR LF. Zmieniamy tekst z samym LF i oddajemy z CR LF, zeby plik
+    // nie mial mieszanych koncow linii. Plik juz mieszany zostaje, jaki byl (zasada 1).
+    let crlf = tekst.matches("\r\n").count();
+    if crlf > 0 && crlf == tekst.matches('\n').count() {
+        return zastosuj_lf(&tekst.replace("\r\n", "\n"), zmiany).map(|n| n.replace('\n', "\r\n"));
+    }
+    zastosuj_lf(tekst, zmiany)
+}
+
+fn zastosuj_lf(tekst: &str, zmiany: &[Zmiana]) -> Result<String, String> {
     let mut t = tekst.to_string();
     // (#45, 2026-12-14) Parsowanie raz na zmiane zamiast 2-4: drzewo sprawdzone po ciagnieciu sciezek jest
     // tym samym tekstem, ktory zobaczy nastepna zmiana, wiec zostaje w `cache`.
@@ -413,8 +423,10 @@ pub fn nowy_uuid() -> String {
     let mut b = [0u8; 16];
     let ok = std::fs::File::open("/dev/urandom").and_then(|mut f| { use std::io::Read; f.read_exact(&mut b) }).is_ok();
     if !ok {
-        let n = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-        b = n.to_le_bytes();
+        // (#73) Windows nie ma /dev/urandom, a sam zegar dawal powtorki przy kilku sciezkach naraz.
+        // RandomState ma losowe klucze od systemu i za kazdym razem inne.
+        use std::hash::{BuildHasher, Hasher};
+        for k in b.chunks_mut(8) { k.copy_from_slice(&std::collections::hash_map::RandomState::new().build_hasher().finish().to_le_bytes()); }
     }
     b[6] = (b[6] & 0x0f) | 0x40;
     b[8] = (b[8] & 0x3f) | 0x80;

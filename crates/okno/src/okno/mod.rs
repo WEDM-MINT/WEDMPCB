@@ -12,6 +12,7 @@ mod pip;
 mod propozycja;
 mod trasa;
 mod widok3d;
+mod wybor_agenta;
 mod wygody_ui;
 mod zaznaczenie;
 
@@ -122,6 +123,8 @@ pub struct App {
     pole_uwagi: String,
     filtr_czesci: String,
     agent: praca::agent::Wspolny,
+    /// (#74) modele z kont uzytkownika, pytane w tle
+    modele_agenta: wybor_agenta::ModeleAgenta,
     pole_agenta: String,
     /// (#63) propozycja agenta czekajaca na zatwierdzenie
     propozycja: Option<propozycja::Propozycja>,
@@ -209,7 +212,7 @@ impl App {
             zakresy: vec![], kawalki_miedzi: vec![], kawalki_otworow: vec![], obw: ([0.0; 3], [10.0; 3]), gpu: Default::default(), do_wgrania: Default::default(), blad_gl: Default::default(),
             kamera: Kamera::nowa(), obrot_zalegly: (0.0, 0.0), obrot_start: None, anim: None, manip: None, ruch_m: None, dopasowano: false, aspekt: 1.6,
             zazn: None, zazn_drc: None, przeciaganie: None, trasa: None, warstwa_robocza: "F.Cu".into(), pole_uwagi: String::new(), filtr_czesci: String::new(),
-            agent: Default::default(), pole_agenta: String::new(), propozycja: None, zazn_wiele: vec![], ramka: None, grupy: vec![], grupy_dla: None, nazwa_grupy: String::new(), tryb_obrysu: false, obrys_zazn: None, ed_obrysu: None, promien_obrysu: 2.0, strzalki: vec![], nadruki_popr: HashMap::new(), nadruki_czas: None, kolejka: vec![], kolejka_zazn: None, komunikat: None, opcje, start: Instant::now(), ramki: 0, zrzut_zazadany: false,
+            agent: Arc::new(Mutex::new(praca::agent::Przebieg { wybor: praca::agenci::WyborAgenta::wczytaj(), ..Default::default() })), modele_agenta: Default::default(), pole_agenta: String::new(), propozycja: None, zazn_wiele: vec![], ramka: None, grupy: vec![], grupy_dla: None, nazwa_grupy: String::new(), tryb_obrysu: false, obrys_zazn: None, ed_obrysu: None, promien_obrysu: 2.0, strzalki: vec![], nadruki_popr: HashMap::new(), nadruki_czas: None, kolejka: vec![], kolejka_zazn: None, komunikat: None, opcje, start: Instant::now(), ramki: 0, zrzut_zazadany: false,
             _znacznik: None, ostatnie_sprawdzenie: Instant::now(),
             schemat: None, rx_schemat: None, sprawdzenie_schematu: Instant::now(), pady_sieci: HashMap::new(), rodzaje_sieci: HashMap::new(), kolizje: vec![], kolizje_zakresy: vec![], kolizyjne: Default::default(), ed_sciezki: None, wierz_zazn: vec![], ciag_naroz: None, szer_sciezki: 0.2, szer_dla: String::new(), wartosc_naroznika: 0.5, pip: true, pip_przewiniete: None,
             szukaj_otwarte: false, szukaj_tekst: String::new(), szukaj_fokus: false, pomiar: None, sciaga: false, dymek_od: None, rozstaw_kolumny: 4, rozstaw_odstep: 0.5, rx_tlo: None, tlo_opis: String::new(), tlo_raport: None, fr_wewnetrzne: false, fr_optymalizacja: false,
@@ -219,7 +222,7 @@ impl App {
     }
 
     fn otworz(&mut self, s: PathBuf) {
-        let s = s.canonicalize().unwrap_or(s);
+        let s = praca::system::pelna(&s);
         if self.opcje.zrzut.is_none() {
             praca::pliki::zapamietaj(&s);
             self._znacznik = Some(praca::pliki::ZnacznikOkna::zaloz(&s));
@@ -505,7 +508,11 @@ pub fn uruchom(sciezka: Option<PathBuf>, opcje: Opcje) -> Result<(), String> {
         vp = vp.with_inner_size([1000.0, 760.0]).with_position([-6000.0, -6000.0]).with_decorations(false).with_taskbar(false);
     }
     let natywne = eframe::NativeOptions { viewport: vp, depth_buffer: 24, multisampling: 4, renderer: eframe::Renderer::Glow, ..Default::default() };
-    eframe::run_native("WEDMPCB", natywne, Box::new(move |_cc| Ok(Box::new(App::nowy(sciezka, opcje))))).map_err(|e| format!("okno: {e}"))
+    eframe::run_native("WEDMPCB", natywne, Box::new(move |cc| {
+        // (#73) kolory napisow dobrane do ciemnego tla; Windows z jasnym motywem dawal zolte napisy na bialym
+        cc.egui_ctx.set_theme(egui::Theme::Dark);
+        Ok(Box::new(App::nowy(sciezka, opcje)))
+    })).map_err(|e| format!("okno: {e}"))
 }
 
 #[allow(unused)]

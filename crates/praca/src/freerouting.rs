@@ -8,7 +8,7 @@ use crate::kicad_cli::{bezwzgl, kopia_robocza, python_pcbnew};
 use kicad::{Plytka, Zmiana};
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -16,10 +16,10 @@ use std::time::{Duration, Instant};
 /// (#70: u innych osob nie ma folderu WEDM).
 fn program() -> Option<PathBuf> {
     if let Some(p) = std::env::var_os("WEDMPCB_FREEROUTING") { return Some(PathBuf::from(p)).filter(|p| p.is_file()); }
-    let h = PathBuf::from(std::env::var("HOME").unwrap_or_default());
-    std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).map(|d| d.join("freerouting-cli"))
-        .chain([h.join(".local/bin/freerouting-cli"), h.join("WEDM/APLIKACJE/freerouting/cli/freerouting-cli")])
-        .find(|p| p.is_file())
+    if cfg!(windows) { return crate::system::w_path(&["freerouting-cli.exe"]); }
+    let h = crate::system::dom();
+    crate::system::w_path(&["freerouting-cli"])
+        .or_else(|| [h.join(".local/bin/freerouting-cli"), h.join("WEDM/APLIKACJE/freerouting/cli/freerouting-cli")].into_iter().find(|p| p.is_file()))
 }
 
 #[derive(Clone, Debug, Default)]
@@ -383,7 +383,7 @@ pub fn prowadz_z(plytka: &Path, sieci: &[String], warstwy: &[String], limit_s: u
 
     // 2. Freerouting z limitem czasu
     postep(&format!("Freerouting: {} sieci, warstwy {}", sieci.len(), dozwolone.join(", ")));
-    let mut dziecko = Command::new(&fr)
+    let mut dziecko = crate::system::polecenie(&fr)
         .arg("-de").arg(bezwzgl(&dsn_wej)).arg("-do").arg(bezwzgl(&ses)).args(["--router.autorouter.max_passes=10", "-l", "en"]).args(otwor_arg).args(if optymalizacja { None } else { Some("--router.optimizer.enabled=false") })
         .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null())
         .spawn().map_err(|e| format!("Freerouting: {e}"))?;

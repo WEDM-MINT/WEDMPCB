@@ -37,6 +37,7 @@ impl App {
                 None => { ui.label("Kliknij element na płytce, Ctrl+klik = kilka"); }
             }
             self.panel_grup(ui, &s);
+            self.wybor_agenta(ui);
             let id_pola = egui::Id::new("pole_agenta");
             let enter = ui.memory(|m| m.has_focus(id_pola)) && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
             ui.add(egui::TextEdit::multiline(&mut self.pole_agenta).id(id_pola).desired_rows(5).desired_width(f32::INFINITY).hint_text("Napisz, co zmienić (Enter = wyślij)"));
@@ -67,13 +68,14 @@ impl App {
             if dziennik.is_empty() && self.kolejka.is_empty() {
                 ui.label("Zaznacz element na płytce i napisz, co zmienić.");
             }
-            if let Some(b) = &blad { ui.colored_label(Color32::from_rgb(255, 120, 100), b); }
             for w in dziennik.iter().rev().take(200).rev() {
                 if w.starts_with('·') { ui.label(RichText::new(w).small()); }
                 else if w.starts_with("Ty:") { ui.label(RichText::new(w).color(POMAR)); }
                 else { ui.label(RichText::new(w).color(NIEBIESKI)); }
                 ui.add_space(2.0);
             }
+            // (#74) pod rozmowa, nie nad nia: lista stoi na dole, wiec blad na gorze przy dluzszej rozmowie byl niewidoczny
+            if let Some(b) = &blad { ui.colored_label(Color32::from_rgb(255, 120, 100), b); }
             for w in &self.kolejka { ui.label(RichText::new(format!("Ty: {w}")).color(POMAR).italics()); }
         });
         if let Some(w) = wyslij {

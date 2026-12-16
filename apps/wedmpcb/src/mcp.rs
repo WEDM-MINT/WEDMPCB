@@ -5,7 +5,7 @@ use kicad::{Plytka, Zmiana};
 use serde_json::{json, Value};
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 // #58/#59 (2026-12-14): narzedzia rozstaw i edytuj_sciezke w osobnym pliku (prostsze scalanie z innymi galeziami)
 #[path = "mcp_edycja.rs"]
@@ -68,7 +68,11 @@ impl Serwer {
 
     fn pokaz_okno(&self, p: &Path) {
         if praca::pliki::okno_otwarte(p) { return; }
-        let _ = Command::new("setsid").arg(program()).arg("okno").arg(p).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+        #[cfg(windows)]
+        let mut c = praca::system::polecenie(program());
+        #[cfg(not(windows))]
+        let mut c = { let mut c = std::process::Command::new("setsid"); c.arg(program()); c };
+        let _ = c.arg("okno").arg(p).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
     }
 
     /// Zmiana + krotki raport (ile brakujacych polaczen przed i po).
@@ -137,7 +141,7 @@ impl Serwer {
     pub fn widok_png(&self, p: &Path, kier: Option<&str>, notatka: Option<u64>, zaznacz: Option<&str>) -> Result<Vec<u8>, String> {
         let png = praca::pliki::folder(p).join(format!("widok_{}.png", std::process::id()));
         let _ = std::fs::remove_file(&png);
-        let mut c = Command::new(program());
+        let mut c = praca::system::polecenie(program());
         c.arg("okno").arg(p).arg("--zrzut").arg(&png).arg("--ukryte");
         if let Some(k) = kier { c.args(["--widok", k]); }
         if let Some(n) = notatka { c.args(["--notatka", &n.to_string()]); }
@@ -197,7 +201,7 @@ impl Serwer {
         match nazwa {
             "otworz" => {
                 let p = PathBuf::from(a["plik"].as_str().unwrap_or(""));
-                let p = p.canonicalize().unwrap_or(p);
+                let p = praca::system::pelna(&p);
                 if !p.exists() { return blad(format!("nie ma pliku {}", p.display())); }
                 self.plik = Some(p.clone());
                 praca::pliki::zapamietaj(&p);
@@ -243,7 +247,7 @@ pub fn base64(b: &[u8]) -> String {
 
 /// Petla serwera: JSON-RPC po linii na stdin/stdout.
 pub fn uruchom(plik: Option<PathBuf>) {
-    let mut s = Serwer { plik: plik.map(|p| p.canonicalize().unwrap_or(p)).or_else(|| praca::pliki::ostatnie().into_iter().next()) };
+    let mut s = Serwer { plik: plik.map(|p| praca::system::pelna(&p)).or_else(|| praca::pliki::ostatnie().into_iter().next()) };
     let wej = std::io::stdin();
     let mut wyj = std::io::stdout();
     for linia in wej.lock().lines().map_while(Result::ok) {

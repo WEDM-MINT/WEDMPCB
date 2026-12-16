@@ -8,3 +8,6 @@ description = "Pliki wokol plytki (historia, notatki, widok), KiCad bez okna, ag
 kicad = { path = "../kicad" }
 serde = { workspace = true }
 serde_json = { workspace = true }
+# (#73) tylko Windows: okno wyboru pliku, konsola, sprawdzenie procesu
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_Console", "Win32_System_Threading", "Win32_UI_Controls_Dialogs", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }

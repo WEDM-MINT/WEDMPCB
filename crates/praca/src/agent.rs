@@ -3,7 +3,7 @@
 //! Przeniesione z WEDMCAD (crates/projekt/src/agent.rs, 2026-12-13) - ta sama rozmowa w oknie, inne narzedzia.
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 
 #[derive(Default)]
@@ -13,6 +13,9 @@ pub struct Przebieg {
     pub dziennik: Vec<String>,
     pub sesja: Option<String>,
     pub blad: Option<String>,
+    /// Agent i model wybrane w oknie; `sesja_z` = czyja jest rozmowa `sesja` (innego agenta nie da sie wznowic ta sama rozmowa).
+    pub wybor: crate::agenci::WyborAgenta,
+    pub sesja_z: String,
     /// Tekst plytki po ostatniej pracy agenta. Gdy uzytkownik zmienil plytke w oknie, odpowiedz do wznowionej
     /// rozmowy niesie aktualny stan - inaczej agent pracowalby na starej wersji z pamieci i nadpisal reczne zmiany.
     pub znany: Option<String>,
@@ -28,8 +31,9 @@ pub struct Przebieg {
 }
 
 /// Opis narzedzia MCP po polsku (dziennik i podglad pracy).
-fn opis_narzedzia(n: &str) -> &str {
-    match n.trim_start_matches("mcp__wedmpcb__") {
+pub(crate) fn opis_narzedzia(n: &str) -> &str {
+    // Claude: `mcp__wedmpcb__stan`, OpenCode: `wedmpcb_stan`
+    match n.trim_start_matches("mcp__wedmpcb__").trim_start_matches("wedmpcb_") {
         "otworz" => "otwiera płytkę", "stan" => "czyta płytkę", "czesci" => "czyta listę części", "siec" => "czyta sieć",
         "polaczenia" => "sprawdza brakujące połączenia", "przesun" => "przestawia części", "prowadz" => "prowadzi ścieżki",
         "usun" => "usuwa ścieżki", "widok" => "ogląda płytkę", "cofnij" => "cofa zmianę", "drc" => "sprawdza reguły (DRC)",
@@ -65,12 +69,15 @@ impl Przebieg {
 pub type Wspolny = Arc<Mutex<Przebieg>>;
 
 fn claude() -> PathBuf {
-    let dom = PathBuf::from(std::env::var("HOME").unwrap_or_default());
-    for p in [dom.join(".local/bin/claude"), dom.join(".claude/local/claude")] {
+    let dom = crate::system::dom();
+    let k = if cfg!(windows) { ".exe" } else { "" };
+    for p in [dom.join(format!(".local/bin/claude{k}")), dom.join(format!(".claude/local/claude{k}"))] {
         if p.exists() {
             return p;
         }
     }
+    // (#73) Windows: instalacja przez npm daje claude.cmd, a samo "claude" znajduje tylko .exe
+    if cfg!(windows) { if let Some(p) = crate::system::w_path(&["claude.exe", "claude.cmd"]) { return p; } }
     PathBuf::from("claude")
 }
 
@@ -87,7 +94,7 @@ Twoje zmiany są propozycją: po Twojej pracy użytkownik widzi je zaznaczone na
 
 /// Bloki tresci z `wedmpcb zadanie` (opis plytki, notatki z obrazami).
 fn pakiet(program: &Path, model: &Path, z_formatem: bool) -> Result<Vec<serde_json::Value>, String> {
-    let mut c = Command::new(program);
+    let mut c = crate::system::polecenie(program);
     c.arg("zadanie").arg(model).stdin(Stdio::null());
     if !z_formatem { c.arg("--bez-formatu"); }
     let o = c.output().map_err(|e| format!("nie można przygotować zadania: {e}"))?;
@@ -127,13 +134,21 @@ pub fn uruchom_z(stan: &Wspolny, model: &Path, program: &Path, wiadomosc: Option
     let model = model.to_path_buf();
     let program = program.to_path_buf();
     std::thread::spawn(move || {
-        let (sesja, znany, odrzucona) = { let mut s = stan.lock().unwrap_or_else(|e| e.into_inner()); (s.sesja.clone(), s.znany.clone(), std::mem::take(&mut s.odrzucona)) };
+        let (wybor, sesja, znany, odrzucona) = {
+            let mut s = stan.lock().unwrap_or_else(|e| e.into_inner());
+            if s.sesja_z != s.wybor.program { s.sesja = None; s.sesja_z = s.wybor.program.clone(); }
+            (s.wybor.clone(), s.sesja.clone(), s.znany.clone(), std::mem::take(&mut s.odrzucona))
+        };
         let odrzucenie = if odrzucona { "Użytkownik ODRZUCIŁ Twoją poprzednią propozycję - płytka wróciła do stanu sprzed niej, nie powtarzaj jej bez zmian.\n" } else { "" };
         let zmieniony = std::fs::read_to_string(&model).ok() != znany;
         let mcp = serde_json::json!({"mcpServers": {"wedmpcb": {"command": program.to_string_lossy(), "args": ["mcp", model.to_string_lossy()]}}}).to_string();
+        // (#73) Windows: JSON w argumencie psuje sie na cudzyslowach, gdy claude to skrypt .cmd - wtedy przez plik
+        #[cfg(windows)]
+        let mcp = { let p = crate::pliki::folder(&model).join("mcp.json"); match std::fs::write(&p, &mcp) { Ok(()) => p.to_string_lossy().to_string(), Err(_) => mcp } };
         let tekst = |t: String| serde_json::json!({"type": "text", "text": t});
         // pierwsza wiadomosc niesie od razu format, model i obrazy notatek - agent nie traci rund na czytanie
-        let tresc = match (&wiadomosc, &sesja) {
+        // `nowa` = agent nie pamieta rozmowy
+        let uloz = |nowa: bool| match (&wiadomosc, sesja.as_ref().filter(|_| !nowa)) {
             (Some(w), Some(_)) if !zmieniony => Ok(vec![tekst(format!("Użytkownik odpisał w oknie WEDMPCB: {w}{dopisek}"))]),
             (Some(w), Some(_)) => pakiet(&program, &model, false).map(|p| {
                 let mut v = vec![tekst(format!("{odrzucenie}Użytkownik odpisał w oknie WEDMPCB: {w}{dopisek}\n\n\
@@ -142,7 +157,7 @@ i zachowaj zmiany użytkownika."))];
                 v.extend(p);
                 v
             }),
-            (w, _) => pakiet(&program, &model, sesja.is_none()).map(|p| {
+            (w, s) => pakiet(&program, &model, s.is_none()).map(|p| {
                 let mut z = ZADANIE.replace("{PLIK}", &model.to_string_lossy());
                 if let Some(w) = w {
                     z.push_str(&format!("\n\nUżytkownik napisał w oknie: {w}\nJeśli nie ma notatek do zrobienia, zrób to, o co prosi."));
@@ -153,7 +168,21 @@ i zachowaj zmiany użytkownika."))];
                 v
             }),
         };
-        let tresc = match tresc {
+        if wybor.program != crate::agenci::CLAUDE {
+            let katalog = model.parent().unwrap_or(Path::new(".")).to_path_buf();
+            // (#63) zmiany kazdego agenta sa propozycja, tak samo jak przy Claude Code nizej
+            let wynik = crate::agenci::polecenie_acp(&wybor.program).and_then(|c| {
+                crate::pliki::propozycja_zacznij(&model)?;
+                let w = crate::acp::pracuj(&stan, c, &wybor.model, sesja.clone(), &katalog, &program, &model, uloz);
+                crate::pliki::propozycja_posprzataj(&model);
+                w
+            });
+            let mut s = stan.lock().unwrap_or_else(|e| e.into_inner());
+            s.blad = wynik.err();
+            zakoncz(&mut s, &model);
+            return;
+        }
+        let tresc = match uloz(sesja.is_none()) {
             Ok(t) => t,
             Err(e) => {
                 let mut s = stan.lock().unwrap_or_else(|e| e.into_inner());
@@ -163,7 +192,7 @@ i zachowaj zmiany użytkownika."))];
             }
         };
         let wejscie = serde_json::json!({"type": "user", "message": {"role": "user", "content": tresc}}).to_string();
-        let mut c = Command::new(claude());
+        let mut c = crate::system::polecenie(claude());
         c.arg("-p")
             .args(["--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages"])
             .args(["--mcp-config", &mcp, "--strict-mcp-config"])
@@ -171,6 +200,7 @@ i zachowaj zmiany użytkownika."))];
             .args(["--disallowedTools", "Bash", "Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch", "Agent"])
             .current_dir(model.parent().unwrap_or(Path::new(".")))
             .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        if !wybor.model.is_empty() { c.args(["--model", &wybor.model]); }
         if let Some(s) = sesja {
             c.args(["--resume", &s]);
         }
@@ -264,17 +294,22 @@ i zachowaj zmiany użytkownika."))];
         crate::pliki::propozycja_posprzataj(&model);
         let bl = bledy_watek.and_then(|w| w.join().ok()).unwrap_or_default();
         let mut s = stan.lock().unwrap_or_else(|e| e.into_inner());
-        s.pracuje = false;
-        s.znany = std::fs::read_to_string(&model).ok();
         if !status.map(|x| x.success()).unwrap_or(false) && s.blad.is_none() {
             s.blad = Some(format!("agent przerwany. {}", bl.lines().last().unwrap_or("")));
         }
-        s.dziennik.push("Agent skończył.".into());
-        if s.dziennik.len() > 200 {
-            let n = s.dziennik.len() - 200;
-            s.dziennik.drain(..n);
-        }
+        zakoncz(&mut s, &model);
     });
+}
+
+/// Wspolne zakonczenie pracy kazdego agenta: zapamietana wersja plytki i skrocony dziennik.
+fn zakoncz(s: &mut Przebieg, model: &Path) {
+    s.pracuje = false;
+    s.znany = std::fs::read_to_string(model).ok();
+    s.dziennik.push("Agent skończył.".into());
+    if s.dziennik.len() > 200 {
+        let n = s.dziennik.len() - 200;
+        s.dziennik.drain(..n);
+    }
 }
 
 /// Sciezka programu WEDMPCB do uruchamiania jego podpolecen (serwer MCP, `zadanie`).

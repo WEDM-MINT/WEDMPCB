@@ -1,20 +1,30 @@
 //! Wywolania KiCada bez okna (`kicad-cli` z Flatpaka): modele 3D czesci (GLB), sprawdzenie DRC,
 //! otwarcie plytki w edytorze KiCada. KiCad w Flatpaku nie widzi /tmp - pliki wynikowe zawsze w `.wedmpcb/`.
 use serde::{Deserialize, Serialize};
+use crate::system::polecenie;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 fn kicad_cli() -> Command {
     // wlasny kicad-cli w PATH ma pierwszenstwo, inaczej Flatpak (KiCad 10 na tym komputerze)
-    if Command::new("kicad-cli").arg("version").stdout(Stdio::null()).stderr(Stdio::null()).status().map(|s| s.success()).unwrap_or(false) {
-        return Command::new("kicad-cli");
+    if polecenie("kicad-cli").arg("version").stdout(Stdio::null()).stderr(Stdio::null()).status().map(|s| s.success()).unwrap_or(false) {
+        return polecenie("kicad-cli");
     }
+    #[cfg(windows)]
+    return polecenie(crate::system::z_kicada("kicad-cli").unwrap_or_else(|| "kicad-cli".into()));
+    #[cfg(not(windows))]
+    {
     let mut c = Command::new("flatpak");
     c.args(["run", "--command=kicad-cli", "org.kicad.KiCad"]);
     c
+    }
 }
 
-pub(crate) fn bezwzgl(p: &Path) -> PathBuf { p.canonicalize().unwrap_or(p.to_path_buf()) }
+fn blad_kicada(e: std::io::Error) -> String {
+    if e.kind() == std::io::ErrorKind::NotFound { "nie znaleziono KiCada - zainstaluj KiCada 10".into() } else { format!("kicad-cli: {e}") }
+}
+
+pub(crate) fn bezwzgl(p: &Path) -> PathBuf { crate::system::pelna(p) }
 
 /// Modele 3D czesci (bez plytki) do `.wedmpcb/<nazwa>/czesci.glb`. Trwa ok. 1 s.
 /// `wyjscie` = gdzie zapisac (np. inny plik przy eksporcie w tle).
@@ -25,7 +35,7 @@ pub fn eksport_glb(plytka: &Path, wyjscie: &Path) -> Result<Vec<String>, String>
         .arg(bezwzgl(plytka))
         .stdin(Stdio::null())
         .output()
-        .map_err(|e| format!("kicad-cli: {e}"))?;
+        .map_err(blad_kicada)?;
     let tekst = String::from_utf8_lossy(&o.stdout).to_string() + &String::from_utf8_lossy(&o.stderr);
     if !wyjscie.exists() { return Err(format!("eksport modeli 3D nie powiódł się: {}", tekst.lines().last().unwrap_or(""))); }
     // czesci bez modelu (np. brak pliku .wrl) - okno pokaze je jako bryly
@@ -63,7 +73,7 @@ pub fn drc(plytka: &Path, wypelnij_strefy: bool) -> Result<Drc, String> {
     let mut c = kicad_cli();
     c.args(["pcb", "drc", "--format", "json", "--severity-error", "--severity-warning", "-o"]).arg(&raport);
     if wypelnij_strefy { c.arg("--refill-zones"); }
-    let o = c.arg(bezwzgl(plytka)).stdin(Stdio::null()).output().map_err(|e| format!("kicad-cli: {e}"))?;
+    let o = c.arg(bezwzgl(plytka)).stdin(Stdio::null()).output().map_err(blad_kicada)?;
     let t = std::fs::read_to_string(&raport).map_err(|_| format!("DRC nie zadziałało: {}", String::from_utf8_lossy(&o.stderr).trim()))?;
     let v: serde_json::Value = serde_json::from_str(&t).map_err(|e| format!("raport DRC: {e}"))?;
     let elementy = |x: &serde_json::Value| -> Vec<Element> {
@@ -92,6 +102,9 @@ pub fn wczytaj_drc(plytka: &Path) -> Option<Drc> {
 /// Otwiera plytke w edytorze plytek KiCada (osobny proces, nie czekamy).
 pub fn otworz_w_kicadzie(plytka: &Path) -> Result<(), String> {
     let p = bezwzgl(plytka);
+    #[cfg(windows)]
+    let mut c = Command::new(crate::system::z_kicada("pcbnew").ok_or("nie znaleziono KiCada (folder bin można podać w zmiennej WEDMPCB_KICAD)")?);
+    #[cfg(not(windows))]
     let mut c = if Command::new("pcbnew").arg("--version").stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok() {
         Command::new("pcbnew")
     } else {
@@ -110,7 +123,7 @@ pub fn eksport_listy_polaczen(schemat: &Path, wyjscie: &Path) -> Result<(), Stri
         .arg(bezwzgl(schemat))
         .stdin(Stdio::null())
         .output()
-        .map_err(|e| format!("kicad-cli: {e}"))?;
+        .map_err(blad_kicada)?;
     if !o.status.success() || !wyjscie.exists() {
         return Err(format!("lista połączeń ze schematu: {}", String::from_utf8_lossy(&o.stderr).lines().last().unwrap_or("")));
     }
@@ -120,13 +133,18 @@ pub fn eksport_listy_polaczen(schemat: &Path, wyjscie: &Path) -> Result<(), Stri
 /// #52/#4 (2026-12-14): python z modulem `pcbnew` (KiCad 10 z Flatpaka; wlasny python z pcbnew ma pierwszenstwo).
 /// Skrypt i pliki musza lezec w katalogu domowym (Flatpak nie widzi /tmp). Zwraca polaczone stdout i stderr.
 pub(crate) fn python_pcbnew(skrypt: &Path, argumenty: &[&Path]) -> Result<String, String> {
+    #[cfg(windows)]
+    let mut c = { let mut c = polecenie(crate::system::z_kicada("python").ok_or("nie znaleziono KiCada (folder bin można podać w zmiennej WEDMPCB_KICAD)")?); c.arg(bezwzgl(skrypt)); c };
+    #[cfg(not(windows))]
+    let mut c = {
     use std::sync::OnceLock;
     static WLASNY: OnceLock<bool> = OnceLock::new();
     let wlasny = *WLASNY.get_or_init(|| Command::new("python3").args(["-c", "import pcbnew"]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().map(|s| s.success()).unwrap_or(false));
-    let mut c = if wlasny { let mut c = Command::new("python3"); c.arg(bezwzgl(skrypt)); c } else {
+    if wlasny { let mut c = Command::new("python3"); c.arg(bezwzgl(skrypt)); c } else {
         let mut c = Command::new("flatpak");
         c.args(["run", "--command=python3", "org.kicad.KiCad"]).arg(bezwzgl(skrypt));
         c
+    }
     };
     for a in argumenty { c.arg(bezwzgl(a)); }
     let o = c.stdin(Stdio::null()).output().map_err(|e| format!("python KiCada: {e}"))?;

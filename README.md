@@ -28,16 +28,24 @@ Układanie części i ścieżek na płytce PCB w widoku 3D, myszą albo słowami
 
 ## Ograniczenia
 
-- Tylko Linux. Program powstał i jest używany na Linux Mint 22 (baza Ubuntu 24.04).
+- Program powstał i jest używany na Linux Mint 22 (baza Ubuntu 24.04). Wersja dla Windowsa jest nowa i mniej sprawdzona.
 - Okno i komunikaty są tylko po polsku.
 - To wczesna wersja, rozwijana dla własnych potrzeb. Zanim zamówisz płytkę, otwórz ją w KiCadzie i uruchom tam DRC.
 - Sprawdzany z KiCadem 10 z Flatpaka. KiCad zainstalowany inaczej powinien działać, ale nie był sprawdzany.
 - Płytki 2- i 4-warstwowe. Nowej płytki nie da się jeszcze założyć, zaczyna się od pliku z KiCada.
-- Ruch widoku z manipulatora SpaceMouse jest w tej publicznej wersji napisany od nowa i nie był jeszcze sprawdzony na urządzeniu.
+- Manipulator SpaceMouse działa tylko w Linuksie. Ruch widoku z niego jest w tej publicznej wersji napisany od nowa i nie był jeszcze sprawdzony na urządzeniu.
 
-## Gotowy program (bez budowania)
+## Gotowy program dla Windowsa (bez budowania)
 
-1. Pobierz `WEDMPCB_0.1.0_linux_x86_64.tar.gz` z działu [Releases](https://github.com/WEDM-MINT/WEDMPCB/releases) i rozpakuj.
+1. Pobierz `WEDMPCB_0.1.1_windows_x86_64.zip` z działu [Releases](https://github.com/WEDM-MINT/WEDMPCB/releases) i rozpakuj cały folder.
+2. Zainstaluj [KiCada 10](https://www.kicad.org/download/windows/). Program sam go znajdzie. Bez niego nie ma modeli 3D części, DRC ani przeliczania wylewek.
+3. Uruchom `wedmpcb.exe`, kliknij **Otwórz...** i wybierz `przyklady\swiatelko.kicad_pcb`.
+
+Program nie ma podpisu cyfrowego, więc Windows może pokazać ostrzeżenie SmartScreen. Gdy KiCad stoi w nietypowym miejscu, podaj jego folder `bin` w zmiennej `WEDMPCB_KICAD`.
+
+## Gotowy program dla Linuksa (bez budowania)
+
+1. Pobierz `WEDMPCB_0.1.1_linux_x86_64.tar.gz` z działu [Releases](https://github.com/WEDM-MINT/WEDMPCB/releases) i rozpakuj.
 2. Doinstaluj okno wyboru pliku:
 
    ```bash
@@ -83,9 +91,20 @@ Pełną listę pokazuje F1.
    ./target/release/wedmpcb przyklady/swiatelko.kicad_pcb
    ```
 
+Wersję dla Windowsa buduje się w Linuksie poleceniem `./buduj.sh windows` (potrzebny pakiet `mingw-w64` i `rustup target add x86_64-pc-windows-gnu`).
+
 ## Agent AI
 
-WEDMPCB nie ma własnego modelu AI i nie pyta o hasła ani klucze. Okno uruchamia [Claude Code](https://code.claude.com/docs) zainstalowany na Twoim komputerze i zalogowany na Twoje konto. Bez agenta cała reszta programu działa.
+WEDMPCB nie ma własnego modelu AI i nie pyta o hasła ani klucze. Uruchamia program agenta, w którym sam się logujesz. Bez agenta cała reszta programu działa.
+
+Nad polem wiadomości, po prawej stronie okna, jest przycisk z nazwą agenta:
+
+| Agent | Konto |
+| --- | --- |
+| [Claude Code](https://code.claude.com/docs) | Claude (domyślny) |
+| [OpenCode](https://opencode.ai) | wielu dostawców, między innymi ChatGPT, GitHub Copilot, klucze API, oraz modele lokalne |
+
+Windows: "Zainstaluj i zaloguj" pobiera agenta od producenta i otwiera logowanie. Linux: zainstaluj agenta według instrukcji na jego stronie, potem kliknij "Dodaj konto...". Każdy dostawca ma własne zasady używania konta w innych programach, sprawdź je przed zalogowaniem.
 
 Napisz w polu po prawej, co zmienić, na przykład "przesuń C3 bliżej U2". Zaznaczone elementy idą razem z wiadomością. Zmiany agenta są od razu w pliku płytki, a okno pokazuje je na płytce: **Zatwierdź** je zostawia, **Odrzuć** przywraca płytkę sprzed jego pracy.
 
@@ -99,7 +118,7 @@ claude mcp add wedmpcb -- /pelna/sciezka/wedmpcb mcp
 
 ## Freerouting
 
-Do automatycznego prowadzenia sieci potrzebny jest `freerouting-cli` ze strony [Freerouting](https://github.com/freerouting/freerouting/releases). Połóż go w folderze z PATH albo podaj pełną ścieżkę w zmiennej `WEDMPCB_FREEROUTING`. Sprawdzana była wersja 2.6.0.
+Do automatycznego prowadzenia sieci potrzebny jest `freerouting-cli` ze strony [Freerouting](https://github.com/freerouting/freerouting/releases). Połóż go w folderze z PATH albo podaj pełną ścieżkę w zmiennej `WEDMPCB_FREEROUTING`. Sprawdzana była wersja 2.6.0 w Linuksie, w Windowsie jeszcze nie.
 
 ## Co jest w środku
 
